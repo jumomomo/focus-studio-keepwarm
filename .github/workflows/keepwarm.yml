@@ -1,0 +1,40 @@
+name: keepwarm
+
+on:
+  schedule:
+    cron: "*/4 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping-readyz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+
+      - name: GET Cloud Run readyz
+        run: curl -fsS -m 45 -o /dev/null -w "readyz status=%{http_code} time=%{time_total}s\n" https://jumomomoo.cloud.run/readyz
+
+      - name: Keep scheduled workflow active (prevent 60-day inactivity disable)
+        shell: bash
+        run: |
+          now=$(date +%s)
+          last=$(git log -1 --format=%ct)
+          age=$((now - last))
+          echo "last commit age=${age}s"
+          if [ "$age" -gt 172800 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            date -u +%Y-%m-%dT%H:%M:%SZ > last-heartbeat.txt
+            git add last-heartbeat.txt
+            git commit -m "chore: keep schedule active"
+            git push || (git pull --rebase && git push)
+          else
+            echo "Last commit is fresh; no heartbeat commit needed."
+          fi
